@@ -1,0 +1,26 @@
+{
+  "name": "mini-observability-receiver",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Simple TypeScript + Express + PostgreSQL (Neon) receiver and query CLI",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "start": "tsx src/server.ts",
+    "query": "tsx src/query.ts",
+    "test": "tsx --test src/db.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "commander": "^13.1.0",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "pg": "^8.13.3"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.10.5",
+    "@types/pg": "^8.11.11",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}
