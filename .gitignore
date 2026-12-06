@@ -1,0 +1,16 @@
+.env
+.neon
+certs/
+data/
+state/
+demo_logs/
+dist/
+node_modules/
+agent/mini-agent
+mini-agent
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.tmp
+*.o

@@ -1,0 +1,19 @@
+{
+    "agent_id": "laptop-agent-01",
+    "receiver_url": "https://127.0.0.1:8443/ingest",
+    "tls_ca_file": "../certs/cert.pem",
+    "log_globs": [
+        "../demo_logs/*.log",
+        "/var/log/dpkg.log",
+        "/var/log/apt/history.log",
+        "/var/log/alternatives.log",
+        "/home/ujjwal/.npm/_logs/*.log"
+    ],
+    "poll_interval_ms": 1000,
+    "metrics_interval_sec": 5,
+    "batch_max_events": 20,
+    "batch_max_wait_sec": 3,
+    "checkpoint_file": "../state/checkpoints.json",
+    "buffer_dir": "../state/buffer",
+    "buffer_max_bytes": 5242880
+}
