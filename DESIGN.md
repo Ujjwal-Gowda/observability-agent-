@@ -1,54 +1,172 @@
-# Design Document: Mini Observability Agent
+# Mini Observability Agent
 
-## 1. Architecture & Data Flow
+##  1: The problem
+
+> When a program has a problem, its logs can explain what happened. But checking
+> log files on many computers by hand is inconvenient. This project gathers new
+> log lines and basic computer measurements and sends them to one place.
+
+The agent currently watches the log files listed in `agent.docker.json` when
+running with Docker. It also collects CPU, memory, disk, and network information
+from Linux. The receiver stores the incoming information in PostgreSQL so it can
+be queried or shown in the dashboard.
+
+---
+
+##  2: The main parts
+
+> There are two containers: the agent that gathers information and the receiver
+> that accepts it. The receiver stores that information in my Neon PostgreSQL
+> database. Docker Compose starts and connects the containers for me.
+
+| Part | Plain-language job | Project location |
+| :--- | :--- | :--- |
+| Agent | Reads new log lines and collects system metrics. | `agent/src/` |
+| Receiver | Accepts batches from the agent, checks the token and data, then stores the data. | `receiver/src/` |
+| Neon PostgreSQL | Keeps the logs and metrics so they can be queried later. | `receiver/src/db.ts` |
+| Dashboard and query tool | Let a user view or search the stored data. | `receiver/public/`, `receiver/src/query.ts` |
+| Docker Compose | Starts the containers and connects them. | `docker-compose.yml` |
+
+The agent is written in C. The receiver and dashboard are written in
+TypeScript. PostgreSQL is the database.
+
+---
+
+##  3: How information travels
+
+> The agent reads log lines and metrics, puts them into a queue, and sends them
+> together as a batch. The receiver stores the batch and responds to the agent.
 
 ```text
-+-----------------------------------+        HTTPS (TLS + Bearer Token)        +------------------------------+
-|          Monitored Host           | ---------------------------------------> |        Receiver Server       |
-|                                   |                                          |  Express + Zod + TypeScript  |
-|  Logs (demo_logs/*.log)           |                  ACK 200                 |              |               |
-|     └─► tailer.c (glob + fseek)   | <--------------------------------------- |              v               |
-|           │                       |                                          |  SQLite (WAL mode)           |
-|  /proc/* + statvfs()              |                                          |  - received_batches (dedup)  |
-|     └─► metrics.c                 |                                          |  - logs                      |
-|           │                       |                                          |  - metrics                   |
-|           ▼                       |                                          +--------------+---------------+
-|  EventQueue -> shipper.c (cJSON)  |                                                         |
-|     ├─► online: libcurl POST      |                                                         v
-|     └─► offline: state/buffer/    |                                          Query CLI (query.ts) &         |
-|  checkpoints.json (atomic write)  |                                          Web Dashboard (public/)        |
-+-----------------------------------+
+Log files ────────┐
+                  ├──> Agent queue ──> HTTPS batch ──> Receiver ──> PostgreSQL
+Linux metrics ────┘                         ^             │
+                                            └── response ┘
 ```
 
-### End-to-End Flow
-1. **Collection:** Every 1 second, `tailer_poll()` expands `log_globs`, detects rename or `copytruncate` rotation via `stat()`, reads complete `\n`-terminated lines from the saved byte offset, and pushes log `Event`s into `EventQueue`. Every `metrics_interval_sec`, `collect_host_metrics()` reads `/proc/stat`, `/proc/meminfo`, `/proc/mounts` + `statvfs()`, and `/proc/net/dev` and pushes a metric `Event` into the same queue.
-2. **Batching & Shipping:** When `EventQueue` reaches `batch_max_events`, `MAX_QUEUED_EVENTS` (1000), or `batch_max_wait_sec`, `flush_queue()` serializes the batch with `cJSON` (assigning a unique `batch_id`) and sends it via `libcurl` over HTTPS with `Authorization: Bearer <AGENT_TOKEN>`.
-3. **Reliability & Checkpoints:** If sending fails (`-1` or `5xx`), `ship_with_retry()` retries with exponential backoff + jitter (`500ms * 2^attempt`, capped at `10s`). If still unreachable, `buffer_save()` writes the batch to `state/buffer/*.json` (up to `buffer_max_bytes`). Log checkpoints (`state/checkpoints.json`) are written atomically (`tmp` -> `rename`) only after a batch is ACKed or durably buffered. On `SIGINT`/`SIGTERM`, pending events flush cleanly.
-4. **Ingestion & Querying:** The Express receiver verifies the Bearer token with `timingSafeEqual`, validates the payload with Zod (`1 MB` body limit), and writes inside a SQLite transaction that checks `received_batches(batch_id)` first to ignore duplicate retries.
+1. The agent checks matching log files for complete new lines. It also samples
+   system metrics at the configured interval.
+2. It places each log line or metrics sample into an `EventQueue`. An event is
+   just one collected item.
+3. When enough events have collected, or the batch has waited long enough, the
+   agent turns them into JSON and sends them to the receiver over HTTPS.
+4. The receiver checks the shared token and makes sure the incoming batch has
+   the expected basic fields.
+5. The receiver writes the batch to PostgreSQL and replies. If it receives the
+   same batch again, its batch ID lets it recognize the duplicate.
 
 ---
 
-## 2. Key Design Decisions & Trade-offs
+##  4: What happens if the receiver is offline?
 
-| Decision | Choice | Why & Trade-off |
-| :--- | :--- | :--- |
-| **Agent Language** | **C11** (`libcurl` + `cJSON`) | Small binary and minimal memory footprint (~13 MB RSS observed), direct Linux `/proc` & `stat` access. Trade-off: manual memory management and currently Linux-focused. |
-| **Receiver Language** | **TypeScript** (`Express` + `pg`) | Fast development, plain async functions, readable API & dashboard layer. |
-| **Database** | **PostgreSQL** (`pg`, Neon cloud or Docker) | Supports multiple concurrent writers/receivers, ACID `ON CONFLICT (batch_id) DO NOTHING` deduplication, `JSONB` for disks/networks, and indexes on `(hostname, timestamp)`. Trade-off: requires `DATABASE_URL` (unlike SQLite); at extreme log volumes, time-partitioned tables or ClickHouse would compress better. |
-| **File Watching** | **1s Polling (`stat` + `glob`)** vs `inotify` | Simple, handles newly created glob files and both rename/`copytruncate` rotations uniformly. Trade-off: up to 1s latency vs instant `inotify` wakeups. |
-| **Checkpointing vs Offline Buffer** | Advance checkpoint once ACKed **or** durably saved to `state/buffer/` | Prevents losing lines if a log rotates while the receiver is offline for minutes, while keeping `buffer_max_bytes` bounded. |
-| **TLS & Auth** | Self-signed cert (`certs/cert.pem`) + Bearer `AGENT_TOKEN` via env | Zero hardcoded secrets; `libcurl` validates the cert against `tls_ca_file`. In production, server certs would be issued by a real/internal CA (e.g., Let's Encrypt or Vault PKI) and optionally use **mTLS** per agent. |
+> The agent is designed to keep its work when the receiver cannot be reached. It
+> retries a few times, then saves the batch on disk if it can. When the receiver
+> is reachable again, the saved batches can be sent.
+
+The agent has two useful records of progress:
+
+- The **read position** says how far the current run has read in a log file.
+- The **saved checkpoint** says how far it is safe to continue after a restart.
+
+After a batch is delivered or saved to the disk buffer, the agent writes the
+checkpoint. If sending fails and the disk buffer is full, it keeps the batch in
+memory and tries again later. A permanent rejection from the receiver, such as
+an invalid request or bad token, is logged and discarded so it will not block
+new batches.
+
+This helps with temporary network problems. It is not a promise that data can
+never be lost: for example, stopping the agent while a batch is only in memory
+can lose that batch.
 
 ---
 
-## 3. Known Limitations & Next Steps
+##  5: How Docker fits in
 
-### Limitations
-- **Linux-only agent:** Metrics (`metrics.c`) and tailing (`glob`, `stat`, `scandir`) target Linux; Windows/macOS support was omitted to keep the codebase minimal and straightforward.
-- **No log retention / rotation on SQLite:** Old rows stay in `data/observability.db` until deleted manually.
-- **Single shared `AGENT_TOKEN`:** Demo uses one token in `.env`; multi-host production needs per-agent tokens or mTLS client certs.
+> Docker packages each program with the software it needs. Compose starts the
+> agent and receiver as containers and gives them a private network. The agent
+> finds the receiver by the name `receiver`. The receiver connects to Neon using
+> the database URL from `.env`.
 
-### Next Steps With More Time
-1. **Cross-platform support:** Add `#ifdef _WIN32` / `#ifdef __APPLE__` metric collectors and directory/file-ID wrappers, plus a Windows Service wrapper.
-2. **Production DB & retention:** Add SQLite FTS5 or migrate `db.ts` to PostgreSQL/ClickHouse with automatic retention cleanup.
-3. **Compression & multi-line logs:** Gzip/zstd batch compression in `libcurl`/Express and stack-trace merging in `tailer.c`.
+In `docker-compose.yml`:
+
+- `agent` builds the C program from `agent/Dockerfile`.
+- `receiver` builds the TypeScript server from `receiver/Dockerfile` and makes
+  port `8443` available on the computer running Docker.
+- The receiver connects to the Neon database specified by `DATABASE_URL` in
+  the root `.env` file. There is no database container in this Compose setup.
+
+Some files are mounted into containers rather than copied into their images.
+The agent receives the demo logs and its configuration. Both programs receive
+the certificate they need. The agent's checkpoint and offline buffer are stored
+in a Docker volume, so they can survive container replacement.
+
+To start the Docker version, prepare the root `.env` file and generate the
+certificate first, then run:
+
+```bash
+./scripts/gen_certs.sh
+docker compose up --build
+```
+
+The certificate script creates a local self-signed certificate for `localhost`
+and the Docker service name `receiver`. Compose does not create the certificate
+or the `.env` file. The `.env` should contain an `AGENT_TOKEN` shared by the
+agent and receiver and a real Neon `DATABASE_URL`. The `.env.example` includes
+a placeholder Neon connection string; replace it before starting Compose.
+Compose requires both values to be set. Do not share a real token, database
+password, or the certificate's private key.
+
+Open `https://localhost:8443/` to use the dashboard. Since the local certificate
+is self-signed, the browser will show a certificate warning.
+
+---
+
+##  6: What the C files do
+
+> I split the C agent by job. This makes it easier to find where settings are
+> read, where logs are collected, and where network requests are sent.
+
+| File | Responsibility |
+| :--- | :--- |
+| `agent/src/main.c` | Starts the program and runs the collect-and-send loop. |
+| `agent/src/config.c` | Reads settings and provides shared file and memory helpers. |
+| `agent/src/tailer.c` | Reads new lines from log files and tracks file positions. |
+| `agent/src/metrics.c` | Reads basic metrics from Linux system files. |
+| `agent/src/shipper.c` | Builds JSON, sends HTTPS requests, and handles disk-buffered batches. |
+| `agent/src/agent.h` | Defines the shared data structures and function declarations. |
+
+In C, a **struct** is a group of related values. `Event` describes one log line
+or one metrics sample. `EventQueue` is a growable list of events waiting to be
+sent. Log messages use allocated memory; the queue releases that memory after a
+batch has been handled.
+
+---
+
+##  7: Security and limits
+
+> The connection uses HTTPS, and the receiver requires a token. The local
+> certificate is for development and demonstration. The agent also has some
+> limits because it is intentionally small and Linux-focused.
+
+- The agent checks the receiver's certificate using `certs/cert.pem`.
+- The receiver checks the `AGENT_TOKEN` sent by the agent.
+- The private certificate key should stay private. Each person running the
+  project can generate a local certificate with `scripts/gen_certs.sh`.
+- The C metrics collector reads Linux files such as `/proc/stat` and
+  `/proc/meminfo`. It is Linux-focused.
+- Under Docker, those metrics describe the container's view of the system. The
+  agent only reads the mounted demo log directory; it does not automatically
+  read every log file on the host computer.
+- A single shared token is suitable for a local demo. A larger deployment would
+  need a better way to assign and manage credentials for each agent.
+
+---
+
+## Closing
+
+> To summarize, the C agent collects logs and basic system metrics. It sends
+> them in batches to a TypeScript receiver, which stores them in Neon
+> PostgreSQL. Docker Compose makes the two services easy to start together. The project
+> demonstrates the full path from collecting information to storing and viewing
+> it, while keeping the collector small enough to explore and learn from.
+

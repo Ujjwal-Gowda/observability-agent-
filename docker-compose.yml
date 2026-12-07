@@ -1,28 +1,11 @@
 services:
-  postgres:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: obs
-      POSTGRES_PASSWORD: obs
-      POSTGRES_DB: observability
-    volumes:
-      - pg_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U obs -d observability"]
-      interval: 2s
-      timeout: 3s
-      retries: 10
-
   receiver:
     build: ./receiver
-    depends_on:
-      postgres:
-        condition: service_healthy
     ports:
       - "8443:8443"
     environment:
-      AGENT_TOKEN: ${AGENT_TOKEN:-demo-local-token-change-me}
-      DATABASE_URL: ${DATABASE_URL:-postgresql://obs:obs@postgres:5432/observability}
+      AGENT_TOKEN: ${AGENT_TOKEN:?Set AGENT_TOKEN in the root .env file}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in the root .env file}
       RECEIVER_HOST: "0.0.0.0"
       RECEIVER_PORT: "8443"
       TLS_CERT_FILE: "/app/certs/cert.pem"
@@ -35,7 +18,7 @@ services:
     depends_on:
       - receiver
     environment:
-      AGENT_TOKEN: ${AGENT_TOKEN:-demo-local-token-change-me}
+      AGENT_TOKEN: ${AGENT_TOKEN:?Set AGENT_TOKEN in the root .env file}
     volumes:
       - ./agent.docker.json:/app/agent.json:ro
       - ./certs/cert.pem:/app/certs/cert.pem:ro
@@ -43,5 +26,4 @@ services:
       - agent_state:/app/state
 
 volumes:
-  pg_data:
   agent_state:

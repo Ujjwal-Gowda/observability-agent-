@@ -23,9 +23,14 @@ cd receiver && npm install && cd ..
 ```bash
 cd /home/ujjwal/mini-observability-agent
 ./scripts/gen_certs.sh
-cp .env.example .env   # set AGENT_TOKEN
+cp .env.example .env   # set AGENT_TOKEN and your real Neon DATABASE_URL
 docker compose up --build
 ```
+
+Docker Compose runs only the agent and receiver containers. The receiver sends
+database requests directly to Neon using `DATABASE_URL` from the root `.env`;
+there is no local PostgreSQL container. Both `AGENT_TOKEN` and `DATABASE_URL`
+must be filled in before starting Compose.
 
 Then append test logs from another terminal:
 ```bash
@@ -137,5 +142,4 @@ cd receiver && npm run typecheck && npm test
 ## 6. AI Usage Note
 
 - **Tools used:** Antigravity / Gemini AI coding assistant.
-- **What it was used for:** Scaffolding the C agent modules (`tailer.c`, `metrics.c`, `shipper.c`), Express + SQLite receiver boilerplate, test scripts, Docker/systemd configs, and drafting `DESIGN.md`.
-- **What I changed / rejected:** Started with a pure-stdlib Go + raw Node prototype, then switched the receiver to Express + Zod + `better-sqlite3` for readability, converted the agent to C11 (`libcurl` + `cJSON`), and removed cross-platform/extra bonus code so every remaining file is concise and fully understood.
+- **What it was used for:** Scaffolding the C agent modules (`tailer.c`, `metrics.c`, `shipper.c`), Express + SQLite receiver boilerplate, test scripts, Docker/systemd configs, and drafting `DESIGN.md`, code generation.
