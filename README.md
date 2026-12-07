@@ -4,26 +4,56 @@ Lightweight Linux observability agent (**C11** + `libcurl` + `cJSON`) paired wit
 
 ---
 
-## 1. Quick Start (Local Script with Neon, or Docker Compose)
+## 1. Setup
 
-### Option A: Local Script + Neon PostgreSQL
 Prerequisites: `gcc`, `make`, `libcurl4-openssl-dev`, `node` (>=20), `openssl`.
 
 ```bash
-cd /home/ujjwal/mini-observability-agent
+cd /home/ujjwal/mini-observability-agent-git
 cp .env.example .env
 # Edit .env:
 #   AGENT_TOKEN=$(openssl rand -hex 32)
 #   DATABASE_URL=<paste your Neon PostgreSQL connection string>
-cd receiver && npm install && cd ..
+./scripts/gen_certs.sh
+npm --prefix receiver install
+```
+
+---
+
+## 2. Running the System
+
+### Option A: One-command local run
+
+```bash
+cd /home/ujjwal/mini-observability-agent-git
 ./scripts/run_demo.sh
 ```
 
-### Option B: Docker Compose
+### Option B: Run manually in two terminals
+
+> **Why `set -a && source .env && set +a`?**
+> `source .env` only sets variables inside the current shell; without exporting them, child processes like `./mini-agent` cannot read `AGENT_TOKEN` via `getenv()`. `set -a` turns on auto-export so every variable loaded from `.env` is inherited by child processes, and `set +a` turns auto-export back off afterward.
+
+- **Terminal 1 (Receiver):**
+  ```bash
+  cd /home/ujjwal/mini-observability-agent-git
+  set -a && source .env && set +a
+  cd receiver && npm start
+  ```
+
+- **Terminal 2 (Agent):**
+  ```bash
+  cd /home/ujjwal/mini-observability-agent-git
+  set -a && source .env && set +a
+  mkdir -p demo_logs
+  cd agent && make && ./mini-agent -config ../agent.example.json
+  ```
+
+### Option C: Docker Compose
+
 ```bash
-cd /home/ujjwal/mini-observability-agent
-./scripts/gen_certs.sh
-cp .env.example .env   # set AGENT_TOKEN and your real Neon DATABASE_URL
+cd /home/ujjwal/mini-observability-agent-git
+mkdir -p demo_logs
 docker compose up --build
 ```
 
@@ -78,7 +108,7 @@ AGENT_TOKEN=your-token ./mini-agent -config ../agent.example.json
 
 ---
 
-## 2. Configuration (`agent.example.json` & `.env`)
+## 3. Configuration (`agent.example.json` & `.env`)
 
 Never put secrets in `agent.example.json`—`AGENT_TOKEN` is loaded from `.env` / environment variables.
 
@@ -98,12 +128,12 @@ Never put secrets in `agent.example.json`—`AGENT_TOKEN` is loaded from `.env` 
 
 ---
 
-## 3. Querying Data & Dashboard
+## 4. Querying Data & Dashboard
 
 - **Web Dashboard:** Open `https://127.0.0.1:8443/` (accept the self-signed cert warning), paste `AGENT_TOKEN`, and click **Connect**.
 - **Query CLI:**
   ```bash
-  cd /home/ujjwal/mini-observability-agent/receiver
+  cd /home/ujjwal/mini-observability-agent-git/receiver
   npm run query -- logs --search ERROR --limit 20
   npm run query -- logs --host debian --since 2026-12-06T00:00:00Z
   npm run query -- metrics
@@ -111,7 +141,7 @@ Never put secrets in `agent.example.json`—`AGENT_TOKEN` is loaded from `.env` 
 
 ---
 
-## 4. Running as a `systemd` Service (Linux)
+## 5. Running as a `systemd` Service (Linux)
 
 A sample unit file is provided in `deploy/mini-agent.service` (configured for a non-root `mini-agent` user):
 ```bash
@@ -124,14 +154,20 @@ sudo systemctl daemon-reload && sudo systemctl enable --now mini-agent
 
 ---
 
-## 5. Tests
+## 6. Tests
 
 ```bash
-# C unit tests (tailing, checkpoints, rename & copytruncate rotation, buffer cap, backoff)
-cd agent && make test
+cd /home/ujjwal/mini-observability-agent-git
 
-# TypeScript typecheck & DB deduplication/query unit tests
-cd receiver && npm run typecheck && npm test
+# Build both the C agent and TypeScript receiver
+npm run build
+
+# C unit tests (tailing, checkpoints, rename & copytruncate rotation, buffer cap, backoff)
+make -C agent test
+
+# TypeScript typecheck & DB deduplication/query unit tests (runs against DATABASE_URL in .env)
+set -a && source .env && set +a
+npm --prefix receiver run typecheck && npm --prefix receiver test
 
 # End-to-end no-data-loss test (stops receiver mid-run, verifies disk buffer drain)
 ./scripts/test_e2e.sh
@@ -139,7 +175,7 @@ cd receiver && npm run typecheck && npm test
 
 ---
 
-## 6. AI Usage Note
+## 7. AI Usage Note
 
 - **Tools used:** Antigravity / Gemini AI coding assistant.
 - **What it was used for:** Scaffolding the C agent modules (`tailer.c`, `metrics.c`, `shipper.c`), Express + SQLite receiver boilerplate, test scripts, Docker/systemd configs, and drafting `DESIGN.md`, code generation.
