@@ -1,0 +1,11 @@
+{
+  "scripts": {
+    "build": "make -C agent && npm --prefix receiver run build",
+    "start": "npm --prefix receiver start",
+    "test": "make -C agent test && npm --prefix receiver test"
+  },
+  "dependencies": {
+    "@neon/config": "^1.14.17",
+    "@neon/env": "^2.1.20"
+  }
+}

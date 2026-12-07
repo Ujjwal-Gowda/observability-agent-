@@ -1,0 +1,19 @@
+[Unit]
+Description=Mini Observability Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mini-agent
+Group=adm
+EnvironmentFile=/etc/mini-agent/env
+ExecStart=/usr/local/bin/mini-agent -config /etc/mini-agent/agent.json
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/mini-agent
+
+[Install]
+WantedBy=multi-user.target

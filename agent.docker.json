@@ -1,0 +1,15 @@
+{
+  "agent_id": "docker-agent-01",
+  "receiver_url": "https://receiver:8443/ingest",
+  "tls_ca_file": "/app/certs/cert.pem",
+  "log_globs": [
+    "/app/demo_logs/*.log"
+  ],
+  "poll_interval_ms": 1000,
+  "metrics_interval_sec": 5,
+  "batch_max_events": 20,
+  "batch_max_wait_sec": 3,
+  "checkpoint_file": "/app/state/checkpoints.json",
+  "buffer_dir": "/app/state/buffer",
+  "buffer_max_bytes": 5242880
+}
