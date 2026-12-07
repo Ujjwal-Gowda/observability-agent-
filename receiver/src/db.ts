@@ -180,7 +180,7 @@ export async function getLogs(opts: {
     search?: string;
     limit?: number;
 }) {
-    const conditions: string[] = [];
+    const conditions: Array<string> = [];
     const values: Array<string | number> = [];
 
     if (opts.host) {
