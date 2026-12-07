@@ -3,6 +3,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import https from "node:https";
+import path from "node:path";
 import { closeDB, getLatestMetrics, getLogs, initDB, isValidBatch, saveBatch } from "./db.ts";
 
 dotenv.config({ path: "../.env" });
@@ -19,6 +20,7 @@ if (!EXPECTED_TOKEN) {
 }
 
 const app = express();
+app.use(express.static(path.resolve("public")));
 app.use(express.json({ limit: "1mb" }));
 
 function requireAuth(req: Request, res: Response, next: NextFunction): void {

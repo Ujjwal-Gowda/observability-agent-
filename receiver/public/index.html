@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini Observability Dashboard</title>
+
+  <!-- Prevent theme flash before Basecoat CSS loads -->
+  <script>
+    (() => {
+      try {
+        const stored = localStorage.getItem("themeMode");
+        if (stored ? stored === "dark" : matchMedia("(prefers-color-scheme: dark)").matches) {
+          document.documentElement.classList.add("dark");
+        }
+      } catch (_) {}
+    })();
+  </script>
+
+  <!-- Basecoat UI v1.4.1 (Vega style bundle) -->
+  <link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/basecoat-css@1.4.1/dist/basecoat.cdn.min.css"
+    integrity="sha384-mzMsuNgNSn4Vj8R6ok4Q/jwA9b85R208MJrVlwtqqF1YTODj4uU9M2Uy8reddDbW"
+    crossorigin="anonymous"
+  />
+
+  <!-- Tailwind Play CDN + Basecoat dark variant & token mapping (loaded after Basecoat stylesheet) -->
+  <script
+    src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5"
+    integrity="sha384-7t++RelBZUKYuVklRj4VH35EUtPrDekGESbbngrE48HnxerJNvab7Fb1W+QhFvNa"
+    crossorigin="anonymous"
+  ></script>
+  <style type="text/tailwindcss">
+    @custom-variant dark (&:is(html.dark *));
+    @theme inline {
+      --color-background: var(--background);
+      --color-foreground: var(--foreground);
+      --color-card: var(--card);
+      --color-card-foreground: var(--card-foreground);
+      --color-primary: var(--primary);
+      --color-primary-foreground: var(--primary-foreground);
+      --color-secondary: var(--secondary);
+      --color-secondary-foreground: var(--secondary-foreground);
+      --color-muted: var(--muted);
+      --color-muted-foreground: var(--muted-foreground);
+      --color-accent: var(--accent);
+      --color-accent-foreground: var(--accent-foreground);
+      --color-destructive: var(--destructive);
+      --color-border: var(--border);
+      --color-input: var(--input);
+      --color-ring: var(--ring);
+    }
+    @layer base {
+      *, ::before, ::after { border-color: var(--border); }
+    }
+  </style>
+
+  <!-- Basecoat JS runtime + components -->
+  <script
+    src="https://cdn.jsdelivr.net/npm/basecoat-css@1.4.1/dist/js/all.min.js"
+    integrity="sha384-aDU61TkP3Z1Wpjr0sUyXPNFe12AUoT5HfPVVGNR74jAVR+DGlcg0erU+gtpgTEe3"
+    crossorigin="anonymous"
+    defer
+  ></script>
+</head>
+<body class="min-h-screen bg-background text-foreground antialiased">
+  <div class="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
+
+    <!-- Top Navigation / Controls -->
+    <header class="flex flex-col gap-4 border-b pb-5 md:flex-row md:items-center md:justify-between">
+      <div class="space-y-1">
+        <div class="flex flex-wrap items-center gap-2.5 sm:flex-nowrap">
+          <span class="inline-flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+            <svg class="size-4 lucide lucide-activity" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" /></svg>
+          </span>
+          <h1 class="text-xl font-semibold tracking-tight">Mini Observability</h1>
+          <span id="conn-badge" class="badge" data-variant="secondary">Waiting for token</span>
+        </div>
+        <p id="status" class="text-sm text-muted-foreground">Enter your AGENT_TOKEN to stream host metrics and logs.</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5 sm:flex-nowrap">
+        <div class="input-group w-full sm:w-56">
+          <span data-align="start" aria-hidden="true">
+            <svg class="size-4 text-muted-foreground lucide lucide-key-round" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>
+          </span>
+          <input id="token" type="password" placeholder="AGENT_TOKEN" aria-label="Agent token" autocomplete="off" />
+          <button type="button" id="toggle-token" class="btn" data-variant="ghost" data-size="icon-xs" data-align="end" aria-label="Show token" aria-pressed="false">
+            <svg id="eye-show" class="size-3.5 lucide lucide-eye" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /><circle cx="12" cy="12" r="3" /></svg>
+            <svg id="eye-hide" class="size-3.5 hidden lucide lucide-eye-off" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" /><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" /><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" /><path d="m2 2 20 20" /></svg>
+          </button>
+        </div>
+
+        <div role="group" class="field w-auto" data-orientation="horizontal">
+          <input type="checkbox" id="auto" role="switch" class="input" data-size="sm" checked />
+          <label for="auto" class="text-sm text-muted-foreground whitespace-nowrap">Auto (5s)</label>
+        </div>
+
+        <button type="button" id="refresh-btn" class="btn">
+          <svg id="refresh-icon" data-icon="inline-start" class="size-3.5 lucide lucide-refresh-cw" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><path d="M8 16H3v5" /></svg>
+          Refresh
+        </button>
+
+        <button type="button" id="theme-btn" data-tooltip="Toggle dark mode" data-side="bottom" data-align="end" class="btn" data-variant="outline" data-size="icon">
+          <span class="sr-only dark:hidden">Switch to dark mode</span>
+          <span class="sr-only hidden dark:inline">Switch to light mode</span>
+          <span class="hidden dark:block"><svg aria-hidden="true" class="lucide lucide-sun" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></svg></span>
+          <span class="block dark:hidden"><svg aria-hidden="true" class="lucide lucide-moon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" /></svg></span>
+        </button>
+      </div>
+    </header>
+
+    <main class="space-y-6">
+      <!-- Error / Auth Alert -->
+      <div id="error-alert" class="alert hidden" data-variant="destructive" role="alert">
+        <svg class="lucide lucide-circle-alert" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" /></svg>
+        <h2>Connection Error</h2>
+        <p id="error-alert-msg">Unable to reach receiver API.</p>
+      </div>
+
+      <!-- Host Metrics KPI Grid -->
+      <section aria-label="Host metrics" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <!-- CPU Card -->
+        <div class="card" data-size="sm">
+          <header>
+            <h2 class="text-xs font-medium uppercase tracking-wider text-muted-foreground">CPU Usage</h2>
+            <p id="m-cpu" class="text-2xl font-bold tabular-nums tracking-tight text-foreground">--</p>
+            <div class="card-action">
+              <span class="badge" data-variant="outline">
+                <svg data-icon="inline-start" class="lucide lucide-cpu" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20v2" /><path d="M12 2v2" /><path d="M17 20v2" /><path d="M17 2v2" /><path d="M2 12h2" /><path d="M2 17h2" /><path d="M2 7h2" /><path d="M20 12h2" /><path d="M20 17h2" /><path d="M20 7h2" /><path d="M7 20v2" /><path d="M7 2v2" /><rect x="4" y="4" width="16" height="16" rx="2" /><rect x="8" y="8" width="8" height="8" rx="1" /></svg>
+                <span>CPU</span>
+              </span>
+            </div>
+          </header>
+          <div class="mt-auto space-y-2">
+            <div id="m-cpu-prog" class="progress" role="progressbar" aria-label="CPU usage" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+              <span id="m-cpu-bar" style="width: 0%"></span>
+            </div>
+            <p id="m-host" class="text-xs text-muted-foreground truncate" title="">Host: --</p>
+          </div>
+        </div>
+
+        <!-- Memory Card -->
+        <div class="card" data-size="sm">
+          <header>
+            <h2 class="text-xs font-medium uppercase tracking-wider text-muted-foreground">Memory</h2>
+            <p id="m-mem" class="text-2xl font-bold tabular-nums tracking-tight text-foreground">--</p>
+            <div class="card-action">
+              <span class="badge" data-variant="outline">
+                <svg data-icon="inline-start" class="lucide lucide-memory-stick" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 19v-3" /><path d="M10 19v-3" /><path d="M14 19v-3" /><path d="M18 19v-3" /><path d="M8 11V9" /><path d="M16 11V9" /><path d="M12 11V9" /><path d="M2 15h20" /><path d="M2 7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v1.1a2 2 0 0 0 0 3.837V17a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5.1a2 2 0 0 0 0-3.837Z" /></svg>
+                <span>RAM</span>
+              </span>
+            </div>
+          </header>
+          <div class="mt-auto space-y-2">
+            <div id="m-mem-prog" class="progress" role="progressbar" aria-label="Memory usage" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+              <span id="m-mem-bar" style="width: 0%"></span>
+            </div>
+            <p id="m-mem-sub" class="text-xs text-muted-foreground tabular-nums truncate">--</p>
+          </div>
+        </div>
+
+        <!-- Disks Card -->
+        <div class="card" data-size="sm">
+          <header>
+            <h2 class="text-xs font-medium uppercase tracking-wider text-muted-foreground">Disks</h2>
+            <p id="m-disk" class="text-2xl font-bold tabular-nums tracking-tight text-foreground">--</p>
+            <div class="card-action">
+              <span class="badge" data-variant="outline">
+                <svg data-icon="inline-start" class="lucide lucide-hard-drive" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" x2="2" y1="12" y2="12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /><line x1="6" x2="6.01" y1="16" y2="16" /><line x1="10" x2="10.01" y1="16" y2="16" /></svg>
+                <span id="m-disk-count-text">Storage</span>
+              </span>
+            </div>
+          </header>
+          <div class="mt-auto space-y-2">
+            <div id="m-disk-prog" class="progress" role="progressbar" aria-label="Primary disk usage" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+              <span id="m-disk-bar" style="width: 0%"></span>
+            </div>
+            <p id="m-disk-sub" class="text-xs text-muted-foreground tabular-nums truncate" title="">--</p>
+          </div>
+        </div>
+
+        <!-- Network I/O Card -->
+        <div class="card" data-size="sm">
+          <header>
+            <h2 class="text-xs font-medium uppercase tracking-wider text-muted-foreground">Network I/O</h2>
+            <p id="m-net" class="text-2xl font-bold tabular-nums tracking-tight text-foreground">--</p>
+            <div class="card-action">
+              <span class="badge" data-variant="outline">
+                <svg data-icon="inline-start" class="lucide lucide-network" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="16" y="16" width="6" height="6" rx="1" /><rect x="2" y="16" width="6" height="6" rx="1" /><rect x="9" y="2" width="6" height="6" rx="1" /><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" /><path d="M12 12V8" /></svg>
+                <span id="m-net-ifaces-text">NICs</span>
+              </span>
+            </div>
+          </header>
+          <div class="mt-auto space-y-2">
+            <div id="m-net-prog" class="progress" role="progressbar" aria-label="RX share of total network traffic" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+              <span id="m-net-bar" style="width: 0%"></span>
+            </div>
+            <p id="m-net-sub" class="text-xs text-muted-foreground tabular-nums truncate">--</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Log Explorer Card -->
+      <div class="card">
+        <header>
+          <h2>Log Stream</h2>
+          <p>Filter ingested host logs by hostname or keyword. Sensitive values are masked before shipping.</p>
+          <div class="card-action flex items-center gap-1.5">
+            <span id="err-count-badge" class="badge hidden" data-variant="destructive">0 errors</span>
+            <span id="logs-count-badge" class="badge" data-variant="secondary">0 rows</span>
+          </div>
+        </header>
+
+        <div class="space-y-4">
+          <form id="filter-form" class="flex flex-wrap items-center gap-2">
+            <div class="input-group w-full sm:w-44">
+              <span data-align="start" aria-hidden="true">
+                <svg class="size-4 text-muted-foreground lucide lucide-server" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2" ry="2" /><rect width="20" height="8" x="2" y="14" rx="2" ry="2" /><line x1="6" x2="6.01" y1="6" y2="6" /><line x1="6" x2="6.01" y1="18" y2="18" /></svg>
+              </span>
+              <input id="host" type="text" placeholder="Filter host..." aria-label="Filter by hostname" />
+            </div>
+
+            <div class="input-group flex-1 min-w-0 sm:min-w-[220px]">
+              <span data-align="start" aria-hidden="true">
+                <svg class="size-4 text-muted-foreground lucide lucide-search" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></svg>
+              </span>
+              <input
+                id="search"
+                name="search"
+                type="search"
+                class="[&::-webkit-search-cancel-button]:hidden"
+                placeholder="Search log messages (e.g. ERROR, [EMAIL_REDACTED])"
+                aria-label="Search log messages"
+              />
+              <span data-align="end" aria-hidden="true"><kbd class="kbd">/</kbd></span>
+            </div>
+
+            <select id="limit" class="select w-32" aria-label="Maximum rows">
+              <option value="50">50 rows</option>
+              <option value="100">100 rows</option>
+              <option value="200">200 rows</option>
+            </select>
+
+            <button type="submit" class="btn">Search</button>
+            <button type="button" id="clear-btn" class="btn" data-variant="outline">Clear</button>
+          </form>
+
+          <!-- Empty State (shown when no logs or no token) -->
+          <section id="empty-state" class="empty border border-dashed">
+            <header>
+              <figure>
+                <svg class="lucide lucide-terminal" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5" /><line x1="12" x2="20" y1="19" y2="19" /></svg>
+              </figure>
+              <h3 id="empty-title">Waiting for connection</h3>
+              <p id="empty-desc">Enter your AGENT_TOKEN above to load recent logs and host metrics.</p>
+            </header>
+          </section>
+
+          <!-- Logs Table -->
+          <div id="logs-table-wrap" class="table-container hidden">
+            <table class="table">
+              <caption class="sr-only">Recent host logs</caption>
+              <thead>
+                <tr>
+                  <th scope="col" class="w-[150px]">Timestamp</th>
+                  <th scope="col" class="w-[90px]">Severity</th>
+                  <th scope="col" class="w-[130px]">Host</th>
+                  <th scope="col" class="w-[160px]">Source File</th>
+                  <th scope="col" class="min-w-[320px]">Message</th>
+                </tr>
+              </thead>
+              <tbody id="logs-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const tokenEl = document.getElementById("token");
+    const toggleTokenBtn = document.getElementById("toggle-token");
+    const eyeShow = document.getElementById("eye-show");
+    const eyeHide = document.getElementById("eye-hide");
+    const themeBtn = document.getElementById("theme-btn");
+    const connBadge = document.getElementById("conn-badge");
+    const statusEl = document.getElementById("status");
+    const errorAlert = document.getElementById("error-alert");
+    const errorAlertMsg = document.getElementById("error-alert-msg");
+    const refreshBtn = document.getElementById("refresh-btn");
+    const refreshIcon = document.getElementById("refresh-icon");
+    const emptyState = document.getElementById("empty-state");
+    const emptyTitle = document.getElementById("empty-title");
+    const emptyDesc = document.getElementById("empty-desc");
+    const tableWrap = document.getElementById("logs-table-wrap");
+    const logsBody = document.getElementById("logs-body");
+    const logsCountBadge = document.getElementById("logs-count-badge");
+    const errCountBadge = document.getElementById("err-count-badge");
+
+    let activeController = null;
+    let requestSeq = 0;
+
+    tokenEl.value = sessionStorage.getItem("obs_token") || "";
+    tokenEl.addEventListener("input", () => {
+      sessionStorage.setItem("obs_token", tokenEl.value);
+      if (!tokenEl.value.trim()) {
+        resetDisconnected("Enter your AGENT_TOKEN to stream host metrics and logs.");
+      }
+    });
+    tokenEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        refreshAll({ force: true });
+      }
+    });
+    tokenEl.addEventListener("change", () => {
+      if (tokenEl.value.trim()) refreshAll({ force: true });
+    });
+
+    toggleTokenBtn.addEventListener("click", () => {
+      const reveal = tokenEl.type === "password";
+      tokenEl.type = reveal ? "text" : "password";
+      toggleTokenBtn.setAttribute("aria-label", reveal ? "Hide token" : "Show token");
+      toggleTokenBtn.setAttribute("aria-pressed", reveal ? "true" : "false");
+      eyeShow.classList.toggle("hidden", reveal);
+      eyeHide.classList.toggle("hidden", !reveal);
+    });
+
+    themeBtn.addEventListener("click", () => {
+      if (window.basecoat?.theme?.toggle) {
+        window.basecoat.theme.toggle();
+      } else {
+        const dark = !document.documentElement.classList.contains("dark");
+        document.documentElement.classList.toggle("dark", dark);
+        try { localStorage.setItem("themeMode", dark ? "dark" : "light"); } catch (_) {}
+      }
+    });
+
+    document.getElementById("filter-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      refreshAll({ force: true });
+    });
+
+    document.getElementById("limit").addEventListener("change", () => refreshAll({ force: true }));
+    refreshBtn.addEventListener("click", () => refreshAll({ force: true }));
+
+    document.getElementById("clear-btn").addEventListener("click", () => {
+      document.getElementById("host").value = "";
+      document.getElementById("search").value = "";
+      document.getElementById("limit").value = "50";
+      if (tokenEl.value.trim()) refreshAll({ force: true });
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = document.activeElement;
+      const inEditable = el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+      if (e.key === "/" && !inEditable) {
+        e.preventDefault();
+        document.getElementById("search").focus();
+      }
+    });
+
+    const fmtBytes = (b) => {
+      const n = Number(b);
+      if (!Number.isFinite(n) || n <= 0) return "0 B";
+      const units = ["B", "KB", "MB", "GB", "TB"];
+      const i = Math.min(Math.floor(Math.log(n) / Math.log(1024)), units.length - 1);
+      return (n / Math.pow(1024, i)).toFixed(1) + " " + units[i];
+    };
+
+    const fmtTime = (iso) => {
+      if (!iso) return "--";
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleTimeString();
+    };
+
+    const esc = (s) =>
+      String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    const setProgress = (progId, barId, pct) => {
+      const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+      const prog = document.getElementById(progId);
+      const bar = document.getElementById(barId);
+      if (prog) prog.setAttribute("aria-valuenow", clamped.toFixed(0));
+      if (bar) bar.style.width = clamped.toFixed(1) + "%";
+    };
+
+    function resetMetrics(hostSubtitle = "Host: --") {
+      document.getElementById("m-cpu").textContent = "--";
+      const hostEl = document.getElementById("m-host");
+      hostEl.textContent = hostSubtitle;
+      hostEl.title = hostSubtitle;
+      setProgress("m-cpu-prog", "m-cpu-bar", 0);
+
+      document.getElementById("m-mem").textContent = "--";
+      document.getElementById("m-mem-sub").textContent = "--";
+      setProgress("m-mem-prog", "m-mem-bar", 0);
+
+      document.getElementById("m-disk").textContent = "--";
+      document.getElementById("m-disk-count-text").textContent = "Storage";
+      const diskSubEl = document.getElementById("m-disk-sub");
+      diskSubEl.textContent = "--";
+      diskSubEl.title = "";
+      setProgress("m-disk-prog", "m-disk-bar", 0);
+
+      document.getElementById("m-net").textContent = "--";
+      document.getElementById("m-net-ifaces-text").textContent = "NICs";
+      document.getElementById("m-net-sub").textContent = "--";
+      setProgress("m-net-prog", "m-net-bar", 0);
+    }
+
+    function clearLogsView(title, desc) {
+      logsBody.innerHTML = "";
+      tableWrap.classList.add("hidden");
+      errCountBadge.classList.add("hidden");
+      logsCountBadge.textContent = "0 rows";
+      emptyTitle.textContent = title;
+      emptyDesc.textContent = desc;
+      emptyState.classList.remove("hidden");
+    }
+
+    function resetDisconnected(msg) {
+      if (activeController) {
+        activeController.abort();
+        activeController = null;
+      }
+      resetMetrics("Host: --");
+      clearLogsView("Waiting for connection", "Enter your AGENT_TOKEN above to load recent logs and host metrics.");
+      setConnectionState("idle", msg);
+    }
+
+    const setConnectionState = (state, msg) => {
+      statusEl.textContent = msg;
+      connBadge.className = "badge";
+      connBadge.removeAttribute("data-variant");
+      if (state === "connected") {
+        connBadge.className = "badge bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300";
+        connBadge.textContent = "Connected";
+        errorAlert.classList.add("hidden");
+      } else if (state === "error") {
+        connBadge.setAttribute("data-variant", "destructive");
+        connBadge.textContent = "Error";
+        errorAlertMsg.textContent = msg;
+        errorAlert.classList.remove("hidden");
+      } else {
+        connBadge.setAttribute("data-variant", "secondary");
+        connBadge.textContent = "Waiting for token";
+        errorAlert.classList.add("hidden");
+      }
+    };
+
+    async function apiFetch(path, signal) {
+      const token = tokenEl.value.trim();
+      if (!token) {
+        const err = new Error("Missing AGENT_TOKEN");
+        err.status = 401;
+        throw err;
+      }
+      const res = await fetch(path, {
+        headers: { Authorization: "Bearer " + token },
+        signal,
+      });
+      if (!res.ok) {
+        const err = new Error(res.status === 401 ? "Invalid AGENT_TOKEN (HTTP 401)" : "HTTP " + res.status);
+        err.status = res.status;
+        throw err;
+      }
+      return res.json();
+    }
+
+    function severityBadge(msg) {
+      const text = String(msg ?? "");
+      if (/\b(error|fatal|fail|failed|exception|oom|killed)\b/i.test(text)) {
+        return { label: "ERROR", cls: "text-destructive", badgeHtml: '<span class="badge" data-variant="destructive">ERROR</span>' };
+      }
+      if (/\b(warn|warning|timeout|retry)\b/i.test(text)) {
+        return { label: "WARN", cls: "text-amber-600 dark:text-amber-400", badgeHtml: '<span class="badge bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300">WARN</span>' };
+      }
+      return { label: "INFO", cls: "", badgeHtml: '<span class="badge" data-variant="secondary">INFO</span>' };
+    }
+
+    async function refreshAll({ force = false } = {}) {
+      if (!tokenEl.value.trim()) {
+        resetDisconnected("Enter your AGENT_TOKEN to stream host metrics and logs.");
+        return;
+      }
+
+      if (activeController) {
+        if (!force) return;
+        activeController.abort();
+      }
+
+      const controller = new AbortController();
+      activeController = controller;
+      const seq = ++requestSeq;
+      refreshIcon.classList.add("animate-spin");
+
+      const host = document.getElementById("host").value.trim();
+      const search = document.getElementById("search").value.trim();
+      const limit = document.getElementById("limit").value;
+
+      try {
+        const mParams = host ? "?host=" + encodeURIComponent(host) : "";
+        const q = new URLSearchParams({ limit });
+        if (host) q.set("host", host);
+        if (search) q.set("search", search);
+
+        const [m, data] = await Promise.all([
+          apiFetch("/api/metrics/latest" + mParams, controller.signal).catch((err) => {
+            if (err.status === 404) return null;
+            throw err;
+          }),
+          apiFetch("/api/logs?" + q.toString(), controller.signal),
+        ]);
+
+        if (seq !== requestSeq) return;
+
+        if (m) {
+          const cpuPct = Number(m.cpu_percent ?? 0);
+          document.getElementById("m-cpu").textContent = cpuPct.toFixed(1) + "%";
+          const hostEl = document.getElementById("m-host");
+          hostEl.textContent = `${m.hostname || "--"} · ${fmtTime(m.timestamp)}`;
+          hostEl.title = m.timestamp ? `${m.hostname || "--"} (${m.timestamp})` : "";
+          setProgress("m-cpu-prog", "m-cpu-bar", cpuPct);
+
+          const memUsed = Number(m.mem_used_bytes ?? 0);
+          const memTotal = Number(m.mem_total_bytes ?? 0);
+          const memPct = memTotal > 0 ? (memUsed / memTotal) * 100 : 0;
+          document.getElementById("m-mem").textContent = memPct.toFixed(1) + "%";
+          document.getElementById("m-mem-sub").textContent = `${fmtBytes(memUsed)} / ${fmtBytes(memTotal)}`;
+          setProgress("m-mem-prog", "m-mem-bar", memPct);
+
+          const disks = Array.isArray(m.disks) ? m.disks : [];
+          const d0 = disks[0];
+          const diskPct = d0 && Number(d0.total_bytes) > 0 ? (Number(d0.used_bytes) / Number(d0.total_bytes)) * 100 : 0;
+          document.getElementById("m-disk").textContent = d0 ? diskPct.toFixed(1) + "%" : "--";
+          document.getElementById("m-disk-count-text").textContent = `${disks.length} mount${disks.length === 1 ? "" : "s"}`;
+          const diskSummary = disks.map((d) => `${d.mount}: ${fmtBytes(d.used_bytes)}/${fmtBytes(d.total_bytes)}`).join(" | ") || "--";
+          const diskSubEl = document.getElementById("m-disk-sub");
+          diskSubEl.textContent = diskSummary;
+          diskSubEl.title = diskSummary;
+          setProgress("m-disk-prog", "m-disk-bar", diskPct);
+
+          const nets = Array.isArray(m.networks) ? m.networks : [];
+          const rx = nets.reduce((a, n) => a + (Number(n.rx_bytes) || 0), 0);
+          const tx = nets.reduce((a, n) => a + (Number(n.tx_bytes) || 0), 0);
+          const totalNet = rx + tx;
+          document.getElementById("m-net").textContent = fmtBytes(totalNet);
+          document.getElementById("m-net-ifaces-text").textContent = `${nets.length} iface${nets.length === 1 ? "" : "s"}`;
+          document.getElementById("m-net-sub").textContent = `RX ${fmtBytes(rx)} · TX ${fmtBytes(tx)}`;
+          setProgress("m-net-prog", "m-net-bar", totalNet > 0 ? (rx / totalNet) * 100 : 0);
+        } else {
+          resetMetrics(host ? `No metrics for "${host}"` : "No metrics ingested yet");
+        }
+
+        const logs = Array.isArray(data.logs) ? data.logs : [];
+        logsCountBadge.textContent = `${logs.length} row${logs.length === 1 ? "" : "s"}`;
+
+        let errorCount = 0;
+        if (!logs.length) {
+          clearLogsView("No matching logs", "Try clearing filters or append new lines to your monitored log files.");
+        } else {
+          emptyState.classList.add("hidden");
+          tableWrap.classList.remove("hidden");
+          logsBody.innerHTML = logs
+            .map((row) => {
+              const sev = severityBadge(row.message);
+              if (sev.label === "ERROR") errorCount++;
+              const rawPath = String(row.file_path ?? "");
+              const fileName = rawPath.split(/[\\/]/).filter(Boolean).pop() || rawPath || "--";
+              return `<tr>
+                <td class="font-mono text-xs text-muted-foreground whitespace-nowrap" title="${esc(row.timestamp)}">${esc(fmtTime(row.timestamp))}</td>
+                <td>${sev.badgeHtml}</td>
+                <td class="text-sm font-medium whitespace-nowrap max-w-[130px] truncate" title="${esc(row.hostname)}">${esc(row.hostname)}</td>
+                <td class="font-mono text-xs text-muted-foreground whitespace-nowrap max-w-[180px] truncate" title="${esc(rawPath)}">${esc(fileName)}</td>
+                <td class="font-mono text-xs whitespace-normal break-words ${sev.cls}">${esc(row.message)}</td>
+              </tr>`;
+            })
+            .join("");
+
+          if (errorCount > 0) {
+            errCountBadge.textContent = `${errorCount} error${errorCount === 1 ? "" : "s"}`;
+            errCountBadge.classList.remove("hidden");
+          } else {
+            errCountBadge.classList.add("hidden");
+          }
+        }
+
+        setConnectionState("connected", "Connected · Last updated " + new Date().toLocaleTimeString());
+      } catch (err) {
+        if (err.name === "AbortError" || seq !== requestSeq) return;
+        if (err.status === 401) {
+          resetMetrics("Authentication required");
+          clearLogsView("Authentication failed", "Check your AGENT_TOKEN above and try again.");
+        }
+        setConnectionState("error", err.message);
+      } finally {
+        if (activeController === controller) {
+          activeController = null;
+          refreshIcon.classList.remove("animate-spin");
+        }
+      }
+    }
+
+    setInterval(() => {
+      if (!document.hidden && document.getElementById("auto").checked && tokenEl.value.trim()) {
+        refreshAll();
+      }
+    }, 5000);
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && document.getElementById("auto").checked && tokenEl.value.trim()) {
+        refreshAll();
+      }
+    });
+
+    if (tokenEl.value.trim()) refreshAll({ force: true });
+  </script>
+</body>
+</html>
