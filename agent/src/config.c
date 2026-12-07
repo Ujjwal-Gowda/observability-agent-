@@ -124,6 +124,18 @@ int load_config(const char *path, Config *cfg) {
         }
     }
     cJSON_Delete(root);
+
+    const char *token = getenv("AGENT_TOKEN");
+    if (!token || token[0] == '\0') {
+        fprintf(stderr, "[config] AGENT_TOKEN environment variable is required\n");
+        return -1;
+    }
+    snprintf(cfg->token, sizeof(cfg->token), "%s", token);
+
+    if (cfg->agent_id[0] == '\0' || cfg->receiver_url[0] == '\0') {
+        fprintf(stderr, "[config] agent_id and receiver_url are required\n");
+        return -1;
+    }
     return 0;
 }
 
