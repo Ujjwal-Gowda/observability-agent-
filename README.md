@@ -9,7 +9,7 @@ Lightweight Linux observability agent (**C11** + `libcurl` + `cJSON`) paired wit
 Prerequisites: `gcc`, `make`, `libcurl4-openssl-dev`, `node` (>=20), `openssl`.
 
 ```bash
-cd /home/ujjwal/mini-observability-agent-git
+cd /home/ujjwal/observability-agent
 cp .env.example .env
 # Edit .env:
 #   AGENT_TOKEN=$(openssl rand -hex 32)
@@ -25,7 +25,7 @@ npm --prefix receiver install
 ### Option A: One-command local run
 
 ```bash
-cd /home/ujjwal/mini-observability-agent-git
+cd /home/ujjwal/observability-agent
 ./scripts/run_demo.sh
 ```
 
@@ -36,14 +36,14 @@ cd /home/ujjwal/mini-observability-agent-git
 
 - **Terminal 1 (Receiver):**
   ```bash
-  cd /home/ujjwal/mini-observability-agent-git
+  cd /home/ujjwal/observability-agent
   set -a && source .env && set +a
   cd receiver && npm start
   ```
 
 - **Terminal 2 (Agent):**
   ```bash
-  cd /home/ujjwal/mini-observability-agent-git
+  cd /home/ujjwal/observability-agent
   set -a && source .env && set +a
   mkdir -p demo_logs
   cd agent && make && ./mini-agent -config ../agent.example.json
@@ -52,7 +52,7 @@ cd /home/ujjwal/mini-observability-agent-git
 ### Option C: Docker Compose
 
 ```bash
-cd /home/ujjwal/mini-observability-agent-git
+cd /home/ujjwal/observability-agent
 mkdir -p demo_logs
 docker compose up --build
 ```
@@ -133,7 +133,7 @@ Never put secrets in `agent.example.json`—`AGENT_TOKEN` is loaded from `.env` 
 - **Web Dashboard:** Open `https://127.0.0.1:8443/` (accept the self-signed cert warning), paste `AGENT_TOKEN`, and click **Connect**.
 - **Query CLI:**
   ```bash
-  cd /home/ujjwal/mini-observability-agent-git/receiver
+  cd /home/ujjwal/observability-agent/receiver
   npm run query -- logs --search ERROR --limit 20
   npm run query -- logs --host debian --since 2026-12-06T00:00:00Z
   npm run query -- metrics
@@ -157,7 +157,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now mini-agent
 ## 6. Tests
 
 ```bash
-cd /home/ujjwal/mini-observability-agent-git
+cd /home/ujjwal/observability-agent
 
 # Build both the C agent and TypeScript receiver
 npm run build
